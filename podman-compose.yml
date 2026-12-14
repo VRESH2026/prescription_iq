@@ -1,0 +1,16 @@
+services:
+    backend:
+      build:
+        context: .
+        network: host
+      environment:
+        CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5010}
+      command: ["fastapi", "dev", "main.py", "--host", "0.0.0.0", "--port", "8030", "--reload"]
+      # TODO: re-add once the DB engineer adds the db service
+      # depends_on:
+      #   db:
+      #     condition: service_healthy
+      ports:
+        - "8030:8030"
+      volumes:
+        - ./app/backend/app:/app
