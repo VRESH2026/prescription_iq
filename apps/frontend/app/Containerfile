@@ -1,0 +1,10 @@
+FROM docker.io/library/node:27.0.0-alpha.0.5.0-alpine3.25
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+EXPOSE 5020
+# Serves the built files from dist/ (assumes a Vite app)
+CMD ["npm", "run", "preview", "--", "--host", "0.0.0.0", "--port", "5020"]

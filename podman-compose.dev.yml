@@ -1,0 +1,17 @@
+services:
+  frontend-dev:
+    image: docker.io/library/node:27.0.0-alpha.0.5.0-alpine3.25
+    working_dir: /app
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 5020"
+    environment:
+      # Vite's /api proxy (vite.config.js) reads this
+      BACKEND_URL: http://backend:8030
+    depends_on:
+      - backend
+    networks:
+      - app-net
+    ports:
+      - "127.0.0.1:5010:5020"
+    volumes:
+      - ./apps/frontend/app:/app
+      - /app/node_modules 

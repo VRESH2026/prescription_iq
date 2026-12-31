@@ -1,16 +1,74 @@
 services:
-    backend:
-      build:
-        context: .
-        network: host
-      environment:
-        CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5010}
-      command: ["fastapi", "dev", "main.py", "--host", "0.0.0.0", "--port", "8030", "--reload"]
-      # TODO: re-add once the DB engineer adds the db service
-      # depends_on:
-      #   db:
-      #     condition: service_healthy
-      ports:
-        - "8030:8030"
-      volumes:
-        - ./app/backend/app:/app
+  db:
+    image: mysql:8
+    # Match apps/backend/app/db/schema.sql: utf8mb4 tables with a
+    # case-insensitive collation.
+    # users.email is pinned to a case-sensitive one by its own migration, so
+    # duplicate emails behave the same here as they do on PostgreSQL.
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-prescription_iq}
+      MYSQL_USER: ${MYSQL_USER:-prescription_iq}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-local-dev-password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local-dev-root-password}
+    volumes:
+      - mysqldata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      # MySQL's first boot initialises the data directory, which takes longer
+      # than Postgres - hence more retries than the old service had.
+      retries: 20
+    networks:
+      - app-net
+    ports:
+      # 3308 on the host so it does not clash with a MySQL already installed.
+      - "127.0.0.1:3308:3306"
+
+  backend:
+    build:
+      context: ./apps/backend/app
+      dockerfile: Containerfile
+      network: host
+    environment:
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5020,http://localhost:5010}
+      SECRET_KEY: ${SECRET_KEY:-local-dev-secret-not-for-production}
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-prescription_iq}:${MYSQL_PASSWORD:-local-dev-password}@db:3306/${MYSQL_DATABASE:-prescription_iq}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["sh", "-c", "exec fastapi dev main.py --host 0.0.0.0 --port 8030"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - app-net
+    ports:
+      - "127.0.0.1:8030:8030"
+    volumes:
+      - ./apps/backend/app:/app:ro
+
+  frontend:
+    build:
+      context: ./apps/frontend/app
+      dockerfile: Containerfile
+      network: host
+    environment:
+      # Vite forwards /api to this address (vite.config.js)
+      BACKEND_URL: http://backend:8030
+    depends_on:
+      - backend
+    networks:
+      - app-net
+    ports:
+      - "127.0.0.1:5020:5020"
+
+networks:
+  app-net:
+
+volumes:
+  mysqldata:
